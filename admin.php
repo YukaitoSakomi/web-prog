@@ -9,6 +9,10 @@ $old = [
 ];
 $successMessage = '';
 
+if (isset($_GET['created']) && $_GET['created'] === '1') {
+    $successMessage = 'Запись успешно добавлена в базу данных.';
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $rawTitle = $_POST['title'] ?? '';
     $rawContent = $_POST['content'] ?? '';
@@ -57,14 +61,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if (empty($errors)) {
-        $successMessage = 'Поля прошли проверку (сохранение в БД будет добавлено на следующем этапе).';
-        $old = [
-            'title' => '',
-            'content' => '',
-            'pages' => '',
-        ];
+        $sql = 'INSERT INTO `books` (`title`, `content`, `created_at`, `pages`)
+                VALUES (:title, :content, :created_at, :pages)';
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute([
+            ':title' => $trimmedTitle,
+            ':content' => $trimmedContent,
+            ':created_at' => date('Y-m-d'),
+            ':pages' => $pagesInt,
+        ]);
+
+        header('Location: admin.php?created=1', true, 303);
+        exit;
     }
 }
+
+$booksStmt = $pdo->query('SELECT `id`, `title`, `pages`, `created_at` FROM `books` ORDER BY `id` DESC');
+$books = $booksStmt->fetchAll();
 ?>
 <!doctype html>
 <html lang="ru">
@@ -76,10 +89,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     </head>
     <body>
         <a class="skip" href="#main">К содержимому</a>
-        <?php
-        require_once __DIR__ . '/config.php';
-        include __DIR__ . '/includes/header.php';
-        ?>
+        <?php include __DIR__ . '/includes/header.php'; ?>
         <main class="guide" id="main">
             <h1>Управление записями</h1>
 
@@ -98,7 +108,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 </div>
             <?php endif; ?>
 
-            <!-- PHP: роль admin до HTML; POST, валидация, PDO, CSRF, redirect 303 -->
             <form class="form" action="admin.php" method="post">
                 <input type="hidden" name="action" value="create" />
 
@@ -142,101 +151,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         <tr>
                             <th scope="col">ID</th>
                             <th scope="col">Название</th>
+                            <th scope="col">Страниц</th>
+                            <th scope="col">Дата</th>
                             <th scope="col">Действия</th>
                         </tr>
                     </thead>
                     <tbody>
-                        <tr>
-                            <td>1</td>
-                            <td>Введение в веб-разработку</td>
-                            <td>
-                                <a href="admin.php?edit=1">Редактировать</a>
-                                <form action="admin.php" method="post">
-                                    <input type="hidden" name="action" value="delete" /><input
-                                        type="hidden"
-                                        name="id"
-                                        value="1"
-                                    /><button disabled>Удалить</button>
-                                </form>
-                            </td>
-                        </tr>
-                        <tr>
-                            <td>2</td>
-                            <td>Алгоритмы для начинающих</td>
-                            <td>
-                                <a href="admin.php?edit=2">Редактировать</a>
-                                <form action="admin.php" method="post">
-                                    <input type="hidden" name="action" value="delete" /><input
-                                        type="hidden"
-                                        name="id"
-                                        value="2"
-                                    /><button disabled>Удалить</button>
-                                </form>
-                            </td>
-                        </tr>
-                        <tr>
-                            <td>3</td>
-                            <td>История одного города</td>
-                            <td>
-                                <a href="admin.php?edit=3">Редактировать</a>
-                                <form action="admin.php" method="post">
-                                    <input type="hidden" name="action" value="delete" /><input
-                                        type="hidden"
-                                        name="id"
-                                        value="3"
-                                    /><button disabled>Удалить</button>
-                                </form>
-                            </td>
-                        </tr>
-                        <tr>
-                            <td>4</td>
-                            <td>Основы дизайна</td>
-                            <td>
-                                <a href="admin.php?edit=4">Редактировать</a>
-                                <form action="admin.php" method="post">
-                                    <input type="hidden" name="action" value="delete" /><input
-                                        type="hidden"
-                                        name="id"
-                                        value="4"
-                                    /><button disabled>Удалить</button>
-                                </form>
-                            </td>
-                        </tr>
-                        <tr>
-                            <td>5</td>
-                            <td>Мир научных открытий</td>
-                            <td>
-                                <a href="admin.php?edit=5">Редактировать</a>
-                                <form action="admin.php" method="post">
-                                    <input type="hidden" name="action" value="delete" /><input
-                                        type="hidden"
-                                        name="id"
-                                        value="5"
-                                    /><button disabled>Удалить</button>
-                                </form>
-                            </td>
-                        </tr>
-                        <tr>
-                            <td>6</td>
-                            <td>Практикум по базам данных</td>
-                            <td>
-                                <a href="admin.php?edit=6">Редактировать</a>
-                                <form action="admin.php" method="post">
-                                    <input type="hidden" name="action" value="delete" /><input
-                                        type="hidden"
-                                        name="id"
-                                        value="6"
-                                    /><button disabled>Удалить</button>
-                                </form>
-                            </td>
-                        </tr>
+                        <?php foreach ($books as $book): ?>
+                            <tr>
+                                <td><?= (int) $book['id'] ?></td>
+                                <td><?= htmlspecialchars((string) $book['title'], ENT_QUOTES, 'UTF-8') ?></td>
+                                <td><?= (int) $book['pages'] ?></td>
+                                <td><?= htmlspecialchars((string) $book['created_at'], ENT_QUOTES, 'UTF-8') ?></td>
+                                <td>
+                                    <a href="admin.php?edit=<?= (int) $book['id'] ?>">Редактировать</a>
+                                    <form action="admin.php" method="post">
+                                        <input type="hidden" name="action" value="delete" />
+                                        <input type="hidden" name="id" value="<?= (int) $book['id'] ?>" />
+                                        <button disabled>Удалить</button>
+                                    </form>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
                     </tbody>
                 </table>
             </div>
-            <p class="notice">
-                Учебный HTML-макет. Поиск, сохранение, вход и изменение записей появятся после
-                интеграции PHP. <a href="README.php">Инструкция</a>.
-            </p>
         </main>
         <?php include __DIR__ . '/includes/footer.php'; ?>
     </body>
