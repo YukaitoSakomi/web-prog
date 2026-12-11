@@ -118,17 +118,11 @@ $books = $booksStmt->fetchAll();
                         value="<?= htmlspecialchars($old['title'], ENT_QUOTES, 'UTF-8') ?>"
                     />
                 </label>
-                <?php if (isset($errors['title'])): ?>
-                    <p class="meta"><?= htmlspecialchars($errors['title'], ENT_QUOTES, 'UTF-8') ?></p>
-                <?php endif; ?>
 
                 <label>
                     Описание
                     <textarea name="content" rows="5"><?= htmlspecialchars($old['content'], ENT_QUOTES, 'UTF-8') ?></textarea>
                 </label>
-                <?php if (isset($errors['content'])): ?>
-                    <p class="meta"><?= htmlspecialchars($errors['content'], ENT_QUOTES, 'UTF-8') ?></p>
-                <?php endif; ?>
 
                 <label>
                     Количество страниц
@@ -137,9 +131,6 @@ $books = $booksStmt->fetchAll();
                         value="<?= htmlspecialchars($old['pages'], ENT_QUOTES, 'UTF-8') ?>"
                     />
                 </label>
-                <?php if (isset($errors['pages'])): ?>
-                    <p class="meta"><?= htmlspecialchars($errors['pages'], ENT_QUOTES, 'UTF-8') ?></p>
-                <?php endif; ?>
 
                 <button type="submit">Сохранить запись</button>
             </form>
