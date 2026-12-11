@@ -5,7 +5,7 @@ declare(strict_types=1);
 $siteTitle = 'Библиотека практикумов';
 
 $dbHost = '127.0.0.1';
-$dbName = 'variant_08';
+$dbName = 'variants_08';
 $dbUser = 'root';
 $dbPass = 'root';
 $dbCharset = 'utf8mb4';
