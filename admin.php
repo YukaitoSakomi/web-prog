@@ -2,77 +2,182 @@
 require_once __DIR__ . '/config.php';
 
 $errors = [];
-$old = [
+$form = [
+    'id' => '',
     'title' => '',
     'content' => '',
     'pages' => '',
 ];
-$successMessage = '';
+$isEditing = false;
+$noticeMessage = '';
+$errorNoticeMessage = '';
 
 if (isset($_GET['created']) && $_GET['created'] === '1') {
-    $successMessage = 'Запись успешно добавлена в базу данных.';
+    $noticeMessage = 'Запись успешно добавлена в базу данных.';
+} elseif (isset($_GET['updated']) && $_GET['updated'] === '1') {
+    $noticeMessage = 'Запись успешно обновлена в базе данных.';
 }
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $rawTitle = $_POST['title'] ?? '';
-    $rawContent = $_POST['content'] ?? '';
-    $rawPages = $_POST['pages'] ?? '';
+/**
+ * Валидация полей записи (возвращает массив ошибок).
+ */
+function validateBookInput(array $input, array &$clean, array &$fieldsForForm): array
+{
+    $fieldErrors = [];
 
-    // 1. Проверка title (сначала тип до trim(), чтобы title[] не ломал код)
+    $rawTitle = $input['title'] ?? '';
+    $rawContent = $input['content'] ?? '';
+    $rawPages = $input['pages'] ?? '';
+
     if (!is_string($rawTitle)) {
-        $errors['title'] = 'Поле «Название» должно быть строкой, а не массивом.';
+        $fieldErrors['title'] = 'Поле «Название» должно быть строкой, а не массивом.';
     } else {
         $trimmedTitle = trim($rawTitle);
         $titleLen = mb_strlen($trimmedTitle, 'UTF-8');
 
         if ($titleLen < 3 || $titleLen > 120) {
-            $errors['title'] = 'Название должно содержать от 3 до 120 символов.';
+            $fieldErrors['title'] = 'Название должно содержать от 3 до 120 символов.';
         } else {
-            $old['title'] = $trimmedTitle;
+            $clean['title'] = $trimmedTitle;
+            $fieldsForForm['title'] = $trimmedTitle;
         }
     }
 
-    // 2. Проверка content (сначала тип до trim())
     if (!is_string($rawContent)) {
-        $errors['content'] = 'Поле «Описание» должно быть строкой.';
+        $fieldErrors['content'] = 'Поле «Описание» должно быть строкой.';
     } else {
         $trimmedContent = trim($rawContent);
         $contentLen = mb_strlen($trimmedContent, 'UTF-8');
 
         if ($contentLen < 20 || $contentLen > 3000) {
-            $errors['content'] = 'Описание должно содержать от 20 до 3000 символов.';
+            $fieldErrors['content'] = 'Описание должно содержать от 20 до 3000 символов.';
         } else {
-            $old['content'] = $trimmedContent;
+            $clean['content'] = $trimmedContent;
+            $fieldsForForm['content'] = $trimmedContent;
         }
     }
 
-    // 3. Проверка pages (целое число от 10 до 2000)
     if (!is_scalar($rawPages) || is_bool($rawPages)) {
-        $errors['pages'] = 'Количество страниц должно быть целым числом от 10 до 2000.';
+        $fieldErrors['pages'] = 'Количество страниц должно быть целым числом от 10 до 2000.';
     } else {
         $pagesTrimmed = trim((string) $rawPages);
         $pagesInt = filter_var($pagesTrimmed, FILTER_VALIDATE_INT);
 
         if ($pagesInt === false || $pagesInt < 10 || $pagesInt > 2000) {
-            $errors['pages'] = 'Количество страниц должно быть целым числом от 10 до 2000.';
+            $fieldErrors['pages'] = 'Количество страниц должно быть целым числом от 10 до 2000.';
         } else {
-            $old['pages'] = (string) $pagesInt;
+            $clean['pages'] = $pagesInt;
+            $fieldsForForm['pages'] = (string) $pagesInt;
         }
     }
 
-    if (empty($errors)) {
-        $sql = 'INSERT INTO `books` (`title`, `content`, `created_at`, `pages`)
-                VALUES (:title, :content, :created_at, :pages)';
-        $stmt = $pdo->prepare($sql);
-        $stmt->execute([
-            ':title' => $trimmedTitle,
-            ':content' => $trimmedContent,
-            ':created_at' => date('Y-m-d'),
-            ':pages' => $pagesInt,
-        ]);
+    return $fieldErrors;
+}
 
-        header('Location: admin.php?created=1', true, 303);
-        exit;
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $action = $_POST['action'] ?? 'create';
+
+    if ($action === 'update') {
+        $isEditing = true;
+        $rawId = $_POST['id'] ?? null;
+
+        if (
+            !is_scalar($rawId)
+            || is_bool($rawId)
+            || filter_var(trim((string) $rawId), FILTER_VALIDATE_INT) === false
+            || (int) trim((string) $rawId) < 1
+        ) {
+            $isEditing = false;
+            $errorNoticeMessage = 'Некорректный идентификатор записи для редактирования.';
+        } else {
+            $editId = (int) trim((string) $rawId);
+            $form['id'] = (string) $editId;
+
+            $checkStmt = $pdo->prepare('SELECT `id`, `title`, `content`, `pages` FROM `books` WHERE `id` = :id LIMIT 1');
+            $checkStmt->execute([':id' => $editId]);
+            $existing = $checkStmt->fetch();
+
+            if ($existing === false) {
+                $isEditing = false;
+                $errorNoticeMessage = 'Запись с указанным ID не найдена.';
+            } else {
+                // Сохраняем введённый текст даже при ошибке валидации
+                $form['title'] = is_string($_POST['title'] ?? null) ? trim((string) $_POST['title']) : (string) $existing['title'];
+                $form['content'] = is_string($_POST['content'] ?? null) ? trim((string) $_POST['content']) : (string) $existing['content'];
+                $form['pages'] = is_scalar($_POST['pages'] ?? null) && !is_bool($_POST['pages'])
+                    ? trim((string) $_POST['pages'])
+                    : (string) $existing['pages'];
+
+                $clean = [];
+                $errors = validateBookInput($_POST, $clean, $form);
+
+                if (empty($errors)) {
+                    $sql = 'UPDATE `books`
+                            SET `title` = :title, `content` = :content, `pages` = :pages
+                            WHERE `id` = :id';
+                    $stmt = $pdo->prepare($sql);
+                    $stmt->execute([
+                        ':title' => $clean['title'],
+                        ':content' => $clean['content'],
+                        ':pages' => $clean['pages'],
+                        ':id' => $editId,
+                    ]);
+
+                    header('Location: admin.php?updated=1', true, 303);
+                    exit;
+                }
+            }
+        }
+    } else {
+        $form['title'] = is_string($_POST['title'] ?? null) ? trim((string) $_POST['title']) : '';
+        $form['content'] = is_string($_POST['content'] ?? null) ? trim((string) $_POST['content']) : '';
+        $form['pages'] = is_scalar($_POST['pages'] ?? null) && !is_bool($_POST['pages'])
+            ? trim((string) $_POST['pages'])
+            : '';
+
+        $clean = [];
+        $errors = validateBookInput($_POST, $clean, $form);
+
+        if (empty($errors)) {
+            $sql = 'INSERT INTO `books` (`title`, `content`, `created_at`, `pages`)
+                    VALUES (:title, :content, :created_at, :pages)';
+            $stmt = $pdo->prepare($sql);
+            $stmt->execute([
+                ':title' => $clean['title'],
+                ':content' => $clean['content'],
+                ':created_at' => date('Y-m-d'),
+                ':pages' => $clean['pages'],
+            ]);
+
+            header('Location: admin.php?created=1', true, 303);
+            exit;
+        }
+    }
+} elseif (isset($_GET['edit'])) {
+    $rawEdit = $_GET['edit'];
+
+    if (
+        !is_scalar($rawEdit)
+        || is_bool($rawEdit)
+        || filter_var(trim((string) $rawEdit), FILTER_VALIDATE_INT) === false
+        || (int) trim((string) $rawEdit) < 1
+    ) {
+        $errorNoticeMessage = 'Некорректный параметр edit в адресной строке.';
+    } else {
+        $editId = (int) trim((string) $rawEdit);
+        $stmt = $pdo->prepare('SELECT `id`, `title`, `content`, `pages` FROM `books` WHERE `id` = :id LIMIT 1');
+        $stmt->execute([':id' => $editId]);
+        $bookToEdit = $stmt->fetch();
+
+        if ($bookToEdit === false) {
+            $errorNoticeMessage = 'Запись для редактирования не найдена.';
+        } else {
+            $isEditing = true;
+            $form['id'] = (string) $bookToEdit['id'];
+            $form['title'] = (string) $bookToEdit['title'];
+            $form['content'] = (string) $bookToEdit['content'];
+            $form['pages'] = (string) $bookToEdit['pages'];
+        }
     }
 }
 
@@ -93,8 +198,14 @@ $books = $booksStmt->fetchAll();
         <main class="guide" id="main">
             <h1>Управление записями</h1>
 
-            <?php if ($successMessage !== ''): ?>
-                <p class="notice"><?= htmlspecialchars($successMessage, ENT_QUOTES, 'UTF-8') ?></p>
+            <?php if ($noticeMessage !== ''): ?>
+                <p class="notice"><?= htmlspecialchars($noticeMessage, ENT_QUOTES, 'UTF-8') ?></p>
+            <?php endif; ?>
+
+            <?php if ($errorNoticeMessage !== ''): ?>
+                <div class="notice" role="alert">
+                    <p><?= htmlspecialchars($errorNoticeMessage, ENT_QUOTES, 'UTF-8') ?></p>
+                </div>
             <?php endif; ?>
 
             <?php if (!empty($errors)): ?>
@@ -108,31 +219,39 @@ $books = $booksStmt->fetchAll();
                 </div>
             <?php endif; ?>
 
-            <form class="form" action="admin.php" method="post">
-                <input type="hidden" name="action" value="create" />
+            <h2><?= $isEditing ? 'Редактирование записи #' . (int) $form['id'] : 'Новая запись' ?></h2>
+
+            <form class="form" action="admin.php<?= $isEditing ? '?edit=' . (int) $form['id'] : '' ?>" method="post">
+                <input type="hidden" name="action" value="<?= $isEditing ? 'update' : 'create' ?>" />
+                <?php if ($isEditing): ?>
+                    <input type="hidden" name="id" value="<?= (int) $form['id'] ?>" />
+                <?php endif; ?>
 
                 <label>
                     Название
                     <input
                         name="title"
-                        value="<?= htmlspecialchars($old['title'], ENT_QUOTES, 'UTF-8') ?>"
+                        value="<?= htmlspecialchars($form['title'], ENT_QUOTES, 'UTF-8') ?>"
                     />
                 </label>
 
                 <label>
                     Описание
-                    <textarea name="content" rows="5"><?= htmlspecialchars($old['content'], ENT_QUOTES, 'UTF-8') ?></textarea>
+                    <textarea name="content" rows="5"><?= htmlspecialchars($form['content'], ENT_QUOTES, 'UTF-8') ?></textarea>
                 </label>
 
                 <label>
                     Количество страниц
                     <input
                         name="pages"
-                        value="<?= htmlspecialchars($old['pages'], ENT_QUOTES, 'UTF-8') ?>"
+                        value="<?= htmlspecialchars($form['pages'], ENT_QUOTES, 'UTF-8') ?>"
                     />
                 </label>
 
-                <button type="submit">Сохранить запись</button>
+                <button type="submit"><?= $isEditing ? 'Сохранить изменения' : 'Сохранить запись' ?></button>
+                <?php if ($isEditing): ?>
+                    <a href="admin.php">Отменить редактирование</a>
+                <?php endif; ?>
             </form>
 
             <h2>Записи</h2>
