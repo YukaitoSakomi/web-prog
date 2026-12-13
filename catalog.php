@@ -46,6 +46,14 @@ $avgPages = getAveragePages($books);
                 Средняя длина заголовка: <?= $avgTitleLen ?> симв. ·
                 Среднее число страниц: <?= $avgPages ?>
             </p>
+
+            <div class="catalog-toolbar">
+                <button type="button" id="toggle-descriptions-btn" aria-pressed="false">
+                    Скрыть описания
+                </button>
+                <span class="meta" id="visible-cards-counter"></span>
+            </div>
+
             <div class="grid">
                 <?php foreach ($books as $book): ?>
                     <article class="card">
@@ -63,7 +71,7 @@ $avgPages = getAveragePages($books);
                                 <?= htmlspecialchars($book['created_at'], ENT_QUOTES, 'UTF-8') ?>
                             </time>
                         </p>
-                        <p><?= htmlspecialchars($book['content'], ENT_QUOTES, 'UTF-8') ?></p>
+                        <p class="card-summary"><?= htmlspecialchars($book['content'], ENT_QUOTES, 'UTF-8') ?></p>
                         <a href="detail.php?id=<?= (int) $book['id'] ?>">Подробнее</a>
                     </article>
                 <?php endforeach; ?>
@@ -76,6 +84,7 @@ $avgPages = getAveragePages($books);
                 <a href="README.php">Инструкция</a>.
             </p>
         </main>
+        <script src="catalog.js" defer></script>
         <?php include __DIR__ . '/includes/footer.php'; ?>
     </body>
 </html>
