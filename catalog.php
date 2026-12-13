@@ -5,6 +5,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/includes/stats.php';
 
+$perPage = 6; //количество книг на одной странице
 $validationErrors = [];
 
 function getOptionalScalarString(array $source, string $key, array &$errors): ?string
@@ -27,6 +28,7 @@ $pagesRaw = getOptionalScalarString($_GET, 'pages', $validationErrors);
 $dateRaw = getOptionalScalarString($_GET, 'date', $validationErrors);
 $sortRaw = getOptionalScalarString($_GET, 'sort', $validationErrors);
 $lengthTypeRaw = getOptionalScalarString($_GET, 'length_type', $validationErrors);
+$pageRaw = getOptionalScalarString($_GET, 'page', $validationErrors);
 
 $q = '';
 if ($qRaw !== null && $qRaw !== '') {
@@ -81,11 +83,25 @@ if ($sortRaw !== null && $sortRaw !== '') {
     }
 }
 
+$requestedPage = 1;
+if ($pageRaw !== null && $pageRaw !== '') {
+    $filteredPage = filter_var($pageRaw, FILTER_VALIDATE_INT);
+    if ($filteredPage === false || $filteredPage < 1) {
+        $validationErrors[] = 'Параметр «page» должен быть целым числом не меньше 1.';
+    } else {
+        $requestedPage = (int) $filteredPage;
+    }
+}
+
 if (!empty($validationErrors)) {
     http_response_code(400);
 }
 
 $books = [];
+$totalMatched = 0;
+$totalPages = 1;
+$currentPage = 1;
+
 if (empty($validationErrors)) {
     $where = [];
     $params = [];
@@ -112,15 +128,67 @@ if (empty($validationErrors)) {
         $where[] = '`pages` > 150';
     }
 
-    $sql = 'SELECT `id`, `title`, `content`, `created_at`, `pages` FROM `books`';
+    $whereSql = '';
     if (!empty($where)) {
-        $sql .= ' WHERE ' . implode(' AND ', $where);
+        $whereSql = ' WHERE ' . implode(' AND ', $where);
     }
-    $sql .= ' ORDER BY ' . $allowedSorts[$sort];
 
-    $stmt = $pdo->prepare($sql);
-    $stmt->execute($params);
-    $books = $stmt->fetchAll();
+    $countSql = 'SELECT COUNT(*) FROM `books`' . $whereSql;
+    $countStmt = $pdo->prepare($countSql);
+    $countStmt->execute($params);
+    $totalMatched = (int) $countStmt->fetchColumn();
+
+    if ($totalMatched === 0) {
+        $totalPages = 1;
+        $currentPage = 1;
+        $books = [];
+    } else {
+        $totalPages = (int) ceil($totalMatched / $perPage);
+        $currentPage = min($requestedPage, $totalPages);
+        $offset = ($currentPage - 1) * $perPage;
+
+        $sql = 'SELECT `id`, `title`, `content`, `created_at`, `pages` FROM `books`'
+            . $whereSql
+            . ' ORDER BY ' . $allowedSorts[$sort]
+            . ' LIMIT :limit OFFSET :offset';
+
+        $stmt = $pdo->prepare($sql);
+        foreach ($params as $placeholder => $value) {
+            $stmt->bindValue($placeholder, $value, PDO::PARAM_STR);
+        }
+        $stmt->bindValue(':limit', $perPage, PDO::PARAM_INT);
+        $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
+        $stmt->execute();
+        $books = $stmt->fetchAll();
+    }
+}
+
+function buildCatalogPageUrl(
+    int $targetPage,
+    string $q,
+    ?int $pagesFilter,
+    string $lengthType,
+    string $dateFilter,
+    string $sort
+): string {
+    $query = ['page' => $targetPage];
+    if ($q !== '') {
+        $query['q'] = $q;
+    }
+    if ($pagesFilter !== null) {
+        $query['pages'] = $pagesFilter;
+    }
+    if ($lengthType !== 'all') {
+        $query['length_type'] = $lengthType;
+    }
+    if ($dateFilter !== '') {
+        $query['date'] = $dateFilter;
+    }
+    if ($sort !== 'new') {
+        $query['sort'] = $sort;
+    }
+
+    return 'catalog.php?' . http_build_query($query, '', '&', PHP_QUERY_RFC3986);
 }
 
 $booksCount = getBooksCount($books);
@@ -153,6 +221,8 @@ $avgPages = getAveragePages($books);
             <?php endif; ?>
 
             <form class="filters" action="catalog.php" method="get">
+                <input type="hidden" name="page" value="1" />
+
                 <label>Поиск по названию
                     <input
                         type="search"
@@ -202,12 +272,13 @@ $avgPages = getAveragePages($books);
             </form>
 
             <p class="meta">
-                Найдено записей: <?= $booksCount ?> ·
+                Всего по фильтру: <?= $totalMatched ?> ·
+                На странице: <?= $booksCount ?> ·
                 Средняя длина заголовка: <?= $avgTitleLen ?> симв. ·
                 Среднее число страниц: <?= $avgPages ?>
             </p>
 
-            <?php if (empty($validationErrors) && empty($books)): ?>
+            <?php if (empty($validationErrors) && $totalMatched === 0): ?>
                 <p class="notice">Ничего не найдено.</p>
             <?php endif; ?>
 
@@ -233,9 +304,27 @@ $avgPages = getAveragePages($books);
                     </article>
                 <?php endforeach; ?>
             </div>
-            <nav aria-label="Пагинация">
-                <span aria-current="page">Страница 1 из 1</span>
-            </nav>
+
+            <?php if (empty($validationErrors) && $totalMatched > 0): ?>
+                <nav aria-label="Пагинация">
+                    <?php if ($currentPage > 1): ?>
+                        <a href="<?= htmlspecialchars(buildCatalogPageUrl($currentPage - 1, $q, $pagesFilter, $lengthType, $dateFilter, $sort), ENT_QUOTES, 'UTF-8') ?>">Назад</a>
+                    <?php endif; ?>
+
+                    <?php for ($p = 1; $p <= $totalPages; $p++): ?>
+                        <?php if ($p === $currentPage): ?>
+                            <span aria-current="page">Страница <?= $p ?> из <?= $totalPages ?></span>
+                        <?php else: ?>
+                            <a href="<?= htmlspecialchars(buildCatalogPageUrl($p, $q, $pagesFilter, $lengthType, $dateFilter, $sort), ENT_QUOTES, 'UTF-8') ?>">Стр. <?= $p ?></a>
+                        <?php endif; ?>
+                    <?php endfor; ?>
+
+                    <?php if ($currentPage < $totalPages): ?>
+                        <a href="<?= htmlspecialchars(buildCatalogPageUrl($currentPage + 1, $q, $pagesFilter, $lengthType, $dateFilter, $sort), ENT_QUOTES, 'UTF-8') ?>">Вперёд</a>
+                    <?php endif; ?>
+                </nav>
+            <?php endif; ?>
+
             <p class="notice">
                 Учебный проект. Данные каталога загружаются из базы MySQL (`variant_08`).
                 <a href="README.php">Инструкция</a>.
