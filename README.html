@@ -3,13 +3,13 @@
     <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <title>Инструкция — Книжная полка</title>
+        <title>Инструкция — Библиотека практикумов</title>
         <link rel="stylesheet" href="styles.css" />
     </head>
     <body>
         <a class="skip" href="#main">К содержимому</a>
         <header>
-            <!-- PHP: header.php --><a class="brand" href="index.php">Книжная полка</a>
+            <a class="brand" href="index.php">Библиотека практикумов</a>
             <nav aria-label="Основная навигация">
                 <a href="index.php">Главная</a>
                 <a href="catalog.php">Книги</a>
@@ -20,80 +20,42 @@
             </nav>
         </header>
         <main class="guide" id="main">
-            <h1>План интеграции: Книжная полка</h1>
+            <h1>Инструкция по запуску: Библиотека практикумов (Вариант 8)</h1>
             <p>
-                Скопируйте эту папку целиком. Не нужны npm, сборка или интернет. Откройте index.php
-                в браузере. Формы отключены до реализации обработчиков.
+                Проект работает на локальном веб-сервере с PHP 8+ и MySQL (`pdo_mysql`, `mbstring`).
+                Для старта создайте базу <code>variant_08</code>, импортируйте
+                <code>database/schema.sql</code> и настройте <code>config.php</code> на основе
+                <code>config.example.php</code>.
             </p>
-            <h2>Страницы</h2>
+            <h2>Страницы и маршруты</h2>
             <ul>
-                <li><a href="index.php">index.php</a></li>
-                <li><a href="catalog.php">catalog.php</a></li>
-                <li><a href="detail.php">detail.php</a></li>
-                <li><a href="contacts.php">contacts.php</a></li>
-                <li><a href="admin.php">admin.php</a></li>
-                <li><a href="register.php">register.php</a></li>
-                <li><a href="login.php">login.php</a></li>
-                <li><a href="profile.php">profile.php</a></li>
-                <li><a href="saved.php">saved.php</a></li>
-                <li><a href="api-app.php">api-app.php</a></li>
+                <li><a href="index.php">index.php</a> — главная страница</li>
+                <li><a href="catalog.php">catalog.php</a> — каталог с поиском, фильтрами, сортировкой и пагинацией</li>
+                <li><a href="detail.php?id=1">detail.php</a> — карточка записи</li>
+                <li><a href="contacts.php">contacts.php</a> — контакты</li>
+                <li><a href="saved.php">saved.php</a> — избранное в сессии</li>
+                <li><a href="register.php">register.php</a> — регистрация</li>
+                <li><a href="login.php">login.php</a> — вход в систему</li>
+                <li><a href="profile.php">profile.php</a> — личный профиль и выход</li>
+                <li><a href="admin.php">admin.php</a> — управление записями (роль <code>admin</code>)</li>
+                <li><a href="api-app.php">api-app.php</a> — работа с JSON API через <code>fetch</code></li>
+                <li><a href="api-books.php">api-books.php</a> — JSON API записей</li>
             </ul>
-            <h2>Первые шаги</h2>
+            <h2>Что реализовано в проекте</h2>
             <ol>
-                <li>
-                    Скопируйте сайт в свой каталог локального сервера и сохраните исходную копию.
-                </li>
-                <li>
-                    Переименуйте 10 страниц интерфейса из .php в .php. Исправьте все href и action,
-                    включая ссылки с id/edit. README.php оставьте инструкцией.
-                </li>
-                <li>
-                    Вынесите шапку и подвал в includes/header.php и includes/footer.php.
-                    Дублирующиеся карточки замените foreach.
-                </li>
-                <li>
-                    Создайте config.php с $pdo. Основная таблица: books. Поля: id, title, content,
-                    created_at и поле вашего варианта. Начальное поле макета: author.
-                </li>
-                <li>
-                    В коде лабораторных замените таблицу news на books, news.php на catalog.php, API
-                    на api-books.php. Замените дополнительное поле в формах, карточках, SQL и JSON
-                    согласно варианту.
-                </li>
-                <li>
-                    Подключайте серверные действия по мере лабораторных; после реализации убирайте
-                    disabled у соответствующих кнопок и пояснения о статичном макете.
-                </li>
-                <li>
-                    Сессии запускайте до вывода. CSRF-токены создаёт PHP; постоянный токен в HTML не
-                    подходит. Админку и API защищайте серверными проверками.
-                </li>
+                <li>Вынесены общие шаблоны <code>includes/header.php</code> и <code>includes/footer.php</code>, подключён <code>config.php</code>.</li>
+                <li>Настроена база данных <code>variant_08</code> (таблицы <code>books</code>, <code>contacts</code>, <code>users</code>) и работа через PDO с подготовленными запросами.</li>
+                <li>Реализованы CRUD-операции в <code>admin.php</code> с валидацией, PRG-редиректами (<code>303</code>) и экранированием вывода.</li>
+                <li>Добавлены поиск, фильтры, сортировка по белому списку, пагинация по 6 записей, DOM-скрипт <code>catalog.js</code> и клиент <code>api-app.php</code> поверх <code>api-books.php</code>.</li>
+                <li>Реализованы избранное в <code>$_SESSION</code>, регистрация, вход, профиль, выход, проверка роли <code>admin</code> из БД и CSRF-защита изменяющих запросов.</li>
             </ol>
-            <h2>Самостоятельность</h2>
-            <p>
-                Придумайте свои данные, объясните три изменения интерфейса и выполните особенность
-                варианта. После шагов 4, 10, 16 и 20 самостоятельно покажите работу на контрольных
-                точках.
-                <a href="../assignments.php#independent-work">Правила, сдача и оценивание</a>.
-            </p>
-            <h2>Варианты</h2>
-            <ul>
-                <li><a href="../variants/variant-05.php">Вариант 5: Учебная библиотека</a></li>
-                <li>
-                    <a href="../variants/variant-06.php">Вариант 6: Художественная библиотека</a>
-                </li>
-                <li><a href="../variants/variant-07.php">Вариант 7: Научная библиотека</a></li>
-                <li><a href="../variants/variant-08.php">Вариант 8: Библиотека практикумов</a></li>
-            </ul>
             <p class="notice">
-                Учебный HTML-макет. Поиск, сохранение, вход и изменение записей появятся после
-                интеграции PHP. <a href="README.php">Инструкция</a>.
+                Материалы отчёта и самопроверки находятся в <code>plan.md</code>, <code>journal.md</code> и <code>report.md</code>.
             </p>
         </main>
         <footer>
-            <!-- PHP: footer.php -->
             <p>Web-программирование · Учебный проект, 2026</p>
-            <a href="README.php">План интеграции</a> · <a href="../assignments.php">Задания</a>
+            <a href="index.php">На главную</a> · <a href="catalog.php">Каталог</a>
         </footer>
     </body>
 </html>
