@@ -1,5 +1,66 @@
 <?php
+
+declare(strict_types=1);
+
+if (session_status() !== PHP_SESSION_ACTIVE) {
+    session_start();
+}
+
 require_once __DIR__ . '/config.php';
+
+if (empty($_SESSION['csrf_token']) || !is_string($_SESSION['csrf_token'])) {
+    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+}
+$csrfToken = $_SESSION['csrf_token'];
+
+$currentUserId = isset($_SESSION['user_id']) ? (int) $_SESSION['user_id'] : 0;
+$accessDeniedCode = 0;
+$accessDeniedMessage = '';
+
+if ($currentUserId <= 0) {
+    $accessDeniedCode = 401;
+    $accessDeniedMessage = 'Требуется вход в систему для доступа к разделу управления (401).';
+} else {
+    $roleStmt = $pdo->prepare('SELECT `role` FROM `users` WHERE `id` = :id LIMIT 1');
+    $roleStmt->execute([':id' => $currentUserId]);
+    $userRow = $roleStmt->fetch();
+
+    $actualRole = is_array($userRow) ? (string) ($userRow['role'] ?? '') : '';
+    $_SESSION['user_role'] = $actualRole;
+
+    if ($actualRole !== 'admin') {
+        $accessDeniedCode = 403;
+        $accessDeniedMessage = 'Доступ запрещён: управление записями доступно только роли admin (403).';
+    }
+}
+
+if ($accessDeniedCode !== 0) {
+    http_response_code($accessDeniedCode);
+    ?>
+    <!doctype html>
+    <html lang="ru">
+        <head>
+            <meta charset="utf-8" />
+            <meta name="viewport" content="width=device-width, initial-scale=1" />
+            <title>Доступ ограничен — <?= htmlspecialchars($siteTitle, ENT_QUOTES, 'UTF-8') ?></title>
+            <link rel="stylesheet" href="styles.css" />
+        </head>
+        <body>
+            <a class="skip" href="#main">К содержимому</a>
+            <?php include __DIR__ . '/includes/header.php'; ?>
+            <main class="guide" id="main">
+                <h1>Управление записями</h1>
+                <div class="notice" role="alert">
+                    <p><?= htmlspecialchars($accessDeniedMessage, ENT_QUOTES, 'UTF-8') ?></p>
+                </div>
+                <p><a href="login.php">Перейти на страницу входа</a> · <a href="catalog.php">В каталог</a></p>
+            </main>
+            <?php include __DIR__ . '/includes/footer.php'; ?>
+        </body>
+    </html>
+    <?php
+    exit;
+}
 
 $errors = [];
 $form = [
@@ -20,9 +81,6 @@ if (isset($_GET['created']) && $_GET['created'] === '1') {
     $noticeMessage = 'Запись успешно удалена из базы данных.';
 }
 
-/**
- * Валидация полей записи (возвращает массив ошибок).
- */
 function validateBookInput(array $input, array &$clean, array &$fieldsForForm): array
 {
     $fieldErrors = [];
@@ -76,9 +134,6 @@ function validateBookInput(array $input, array &$clean, array &$fieldsForForm): 
     return $fieldErrors;
 }
 
-/**
- * Проверка корректного ID записи (целое число >= 1).
- */
 function parsePositiveIntId($rawId): ?int
 {
     if (!is_scalar($rawId) || is_bool($rawId)) {
@@ -99,92 +154,97 @@ function parsePositiveIntId($rawId): ?int
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $action = $_POST['action'] ?? 'create';
+    $submittedCsrf = $_POST['csrf_token'] ?? '';
+    if (!is_string($submittedCsrf) || $submittedCsrf === '' || !hash_equals($csrfToken, $submittedCsrf)) {
+        http_response_code(403);
+        $errorNoticeMessage = 'Неверный CSRF-токен (403). Изменения не применены.';
+    } else {
+        $action = $_POST['action'] ?? 'create';
 
-    if ($action === 'delete') {
-        $deleteId = parsePositiveIntId($_POST['id'] ?? null);
+        if ($action === 'delete') {
+            $deleteId = parsePositiveIntId($_POST['id'] ?? null);
 
-        if ($deleteId === null) {
-            $errorNoticeMessage = 'Некорректный идентификатор записи для удаления.';
-        } else {
-            $delStmt = $pdo->prepare('DELETE FROM `books` WHERE `id` = :id');
-            $delStmt->execute([':id' => $deleteId]);
-
-            if ($delStmt->rowCount() === 0) {
-                $errorNoticeMessage = 'Запись для удаления не найдена (возможно, она уже удалена).';
+            if ($deleteId === null) {
+                $errorNoticeMessage = 'Некорректный идентификатор записи для удаления.';
             } else {
-                header('Location: admin.php?deleted=1', true, 303);
-                exit;
-            }
-        }
-    } elseif ($action === 'update') {
-        $isEditing = true;
-        $editId = parsePositiveIntId($_POST['id'] ?? null);
+                $delStmt = $pdo->prepare('DELETE FROM `books` WHERE `id` = :id');
+                $delStmt->execute([':id' => $deleteId]);
 
-        if ($editId === null) {
-            $isEditing = false;
-            $errorNoticeMessage = 'Некорректный идентификатор записи для редактирования.';
-        } else {
-            $form['id'] = (string) $editId;
-
-            $checkStmt = $pdo->prepare('SELECT `id`, `title`, `content`, `pages` FROM `books` WHERE `id` = :id LIMIT 1');
-            $checkStmt->execute([':id' => $editId]);
-            $existing = $checkStmt->fetch();
-
-            if ($existing === false) {
-                $isEditing = false;
-                $errorNoticeMessage = 'Запись с указанным ID не найдена.';
-            } else {
-                // Сохраняем введённый текст даже при ошибке валидации
-                $form['title'] = is_string($_POST['title'] ?? null) ? trim((string) $_POST['title']) : (string) $existing['title'];
-                $form['content'] = is_string($_POST['content'] ?? null) ? trim((string) $_POST['content']) : (string) $existing['content'];
-                $form['pages'] = is_scalar($_POST['pages'] ?? null) && !is_bool($_POST['pages'])
-                    ? trim((string) $_POST['pages'])
-                    : (string) $existing['pages'];
-
-                $clean = [];
-                $errors = validateBookInput($_POST, $clean, $form);
-
-                if (empty($errors)) {
-                    $sql = 'UPDATE `books`
-                            SET `title` = :title, `content` = :content, `pages` = :pages
-                            WHERE `id` = :id';
-                    $stmt = $pdo->prepare($sql);
-                    $stmt->execute([
-                        ':title' => $clean['title'],
-                        ':content' => $clean['content'],
-                        ':pages' => $clean['pages'],
-                        ':id' => $editId,
-                    ]);
-
-                    header('Location: admin.php?updated=1', true, 303);
+                if ($delStmt->rowCount() === 0) {
+                    $errorNoticeMessage = 'Запись для удаления не найдена (возможно, она уже удалена).';
+                } else {
+                    header('Location: admin.php?deleted=1', true, 303);
                     exit;
                 }
             }
-        }
-    } else {
-        $form['title'] = is_string($_POST['title'] ?? null) ? trim((string) $_POST['title']) : '';
-        $form['content'] = is_string($_POST['content'] ?? null) ? trim((string) $_POST['content']) : '';
-        $form['pages'] = is_scalar($_POST['pages'] ?? null) && !is_bool($_POST['pages'])
-            ? trim((string) $_POST['pages'])
-            : '';
+        } elseif ($action === 'update') {
+            $isEditing = true;
+            $editId = parsePositiveIntId($_POST['id'] ?? null);
 
-        $clean = [];
-        $errors = validateBookInput($_POST, $clean, $form);
+            if ($editId === null) {
+                $isEditing = false;
+                $errorNoticeMessage = 'Некорректный идентификатор записи для редактирования.';
+            } else {
+                $form['id'] = (string) $editId;
 
-        if (empty($errors)) {
-            $sql = 'INSERT INTO `books` (`title`, `content`, `created_at`, `pages`)
-                    VALUES (:title, :content, :created_at, :pages)';
-            $stmt = $pdo->prepare($sql);
-            $stmt->execute([
-                ':title' => $clean['title'],
-                ':content' => $clean['content'],
-                ':created_at' => date('Y-m-d'),
-                ':pages' => $clean['pages'],
-            ]);
+                $checkStmt = $pdo->prepare('SELECT `id`, `title`, `content`, `pages` FROM `books` WHERE `id` = :id LIMIT 1');
+                $checkStmt->execute([':id' => $editId]);
+                $existing = $checkStmt->fetch();
 
-            header('Location: admin.php?created=1', true, 303);
-            exit;
+                if ($existing === false) {
+                    $isEditing = false;
+                    $errorNoticeMessage = 'Запись с указанным ID не найдена.';
+                } else {
+                    $form['title'] = is_string($_POST['title'] ?? null) ? trim((string) $_POST['title']) : (string) $existing['title'];
+                    $form['content'] = is_string($_POST['content'] ?? null) ? trim((string) $_POST['content']) : (string) $existing['content'];
+                    $form['pages'] = is_scalar($_POST['pages'] ?? null) && !is_bool($_POST['pages'])
+                        ? trim((string) $_POST['pages'])
+                        : (string) $existing['pages'];
+
+                    $clean = [];
+                    $errors = validateBookInput($_POST, $clean, $form);
+
+                    if (empty($errors)) {
+                        $sql = 'UPDATE `books`
+                                SET `title` = :title, `content` = :content, `pages` = :pages
+                                WHERE `id` = :id';
+                        $stmt = $pdo->prepare($sql);
+                        $stmt->execute([
+                            ':title' => $clean['title'],
+                            ':content' => $clean['content'],
+                            ':pages' => $clean['pages'],
+                            ':id' => $editId,
+                        ]);
+
+                        header('Location: admin.php?updated=1', true, 303);
+                        exit;
+                    }
+                }
+            }
+        } else {
+            $form['title'] = is_string($_POST['title'] ?? null) ? trim((string) $_POST['title']) : '';
+            $form['content'] = is_string($_POST['content'] ?? null) ? trim((string) $_POST['content']) : '';
+            $form['pages'] = is_scalar($_POST['pages'] ?? null) && !is_bool($_POST['pages'])
+                ? trim((string) $_POST['pages'])
+                : '';
+
+            $clean = [];
+            $errors = validateBookInput($_POST, $clean, $form);
+
+            if (empty($errors)) {
+                $sql = 'INSERT INTO `books` (`title`, `content`, `created_at`, `pages`)
+                        VALUES (:title, :content, :created_at, :pages)';
+                $stmt = $pdo->prepare($sql);
+                $stmt->execute([
+                    ':title' => $clean['title'],
+                    ':content' => $clean['content'],
+                    ':created_at' => date('Y-m-d'),
+                    ':pages' => $clean['pages'],
+                ]);
+
+                header('Location: admin.php?created=1', true, 303);
+                exit;
+            }
         }
     }
 } elseif (isset($_GET['edit'])) {
@@ -217,7 +277,7 @@ $books = $booksStmt->fetchAll();
     <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <title>Управление записями</title>
+        <title>Управление записями — <?= htmlspecialchars($siteTitle, ENT_QUOTES, 'UTF-8') ?></title>
         <link rel="stylesheet" href="styles.css" />
     </head>
     <body>
@@ -250,6 +310,7 @@ $books = $booksStmt->fetchAll();
             <h2><?= $isEditing ? 'Редактирование записи #' . (int) $form['id'] : 'Новая запись' ?></h2>
 
             <form class="form" action="admin.php<?= $isEditing ? '?edit=' . (int) $form['id'] : '' ?>" method="post">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>" />
                 <input type="hidden" name="action" value="<?= $isEditing ? 'update' : 'create' ?>" />
                 <?php if ($isEditing): ?>
                     <input type="hidden" name="id" value="<?= (int) $form['id'] ?>" />
@@ -309,6 +370,7 @@ $books = $booksStmt->fetchAll();
                                 <td>
                                     <a href="admin.php?edit=<?= $bookId ?>">Редактировать</a>
                                     <form action="admin.php" method="post">
+                                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>" />
                                         <input type="hidden" name="action" value="delete" />
                                         <input type="hidden" name="id" value="<?= $bookId ?>" />
                                         <button

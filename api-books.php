@@ -2,6 +2,10 @@
 
 declare(strict_types=1);
 
+if (session_status() !== PHP_SESSION_ACTIVE) {
+    session_start();
+}
+
 header('Content-Type: application/json; charset=utf-8');
 
 require_once __DIR__ . '/config.php';
@@ -55,6 +59,49 @@ function readRequestPayload(): array
     return $_POST;
 }
 
+function requireAdminAndCsrf(PDO $pdo, array $payload): void
+{
+    $userId = isset($_SESSION['user_id']) ? (int) $_SESSION['user_id'] : 0;
+    if ($userId <= 0) {
+        sendJson(401, [
+            'ok' => false,
+            'error' => 'Требуется авторизация (401).',
+        ]);
+    }
+
+    $stmt = $pdo->prepare('SELECT `role` FROM `users` WHERE `id` = :id LIMIT 1');
+    $stmt->execute([':id' => $userId]);
+    $userRow = $stmt->fetch();
+
+    $dbRole = is_array($userRow) ? (string) ($userRow['role'] ?? '') : '';
+    $_SESSION['user_role'] = $dbRole;
+
+    if ($dbRole !== 'admin') {
+        sendJson(403, [
+            'ok' => false,
+            'error' => 'Недостаточно прав. Требуется роль admin (403).',
+        ]);
+    }
+
+    $sessionCsrf = $_SESSION['csrf_token'] ?? '';
+    $headerCsrf = $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '';
+    $bodyCsrf = $payload['csrf_token'] ?? '';
+
+    $providedCsrf = '';
+    if (is_string($headerCsrf) && $headerCsrf !== '') {
+        $providedCsrf = $headerCsrf;
+    } elseif (is_string($bodyCsrf) && $bodyCsrf !== '') {
+        $providedCsrf = $bodyCsrf;
+    }
+
+    if (!is_string($sessionCsrf) || $sessionCsrf === '' || $providedCsrf === '' || !hash_equals($sessionCsrf, $providedCsrf)) {
+        sendJson(403, [
+            'ok' => false,
+            'error' => 'Неверный или отсутствующий CSRF-токен (403).',
+        ]);
+    }
+}
+
 if (!isset($pdo) || !($pdo instanceof PDO)) {
     sendJson(500, [
         'ok' => false,
@@ -89,6 +136,7 @@ try {
 
     if ($method === 'POST') {
         $data = readRequestPayload();
+        requireAdminAndCsrf($pdo, $data);
 
         $rawTitle = $data['title'] ?? '';
         $rawContent = $data['content'] ?? '';
@@ -165,21 +213,25 @@ try {
     }
 
     if ($method === 'DELETE') {
-        $deleteId = parsePositiveId($_GET['id'] ?? null);
-
-        if ($deleteId === null) {
-            $rawBody = file_get_contents('php://input');
-            if ($rawBody !== false && trim($rawBody) !== '') {
-                $decoded = json_decode($rawBody, true);
-                if (is_array($decoded) && array_key_exists('id', $decoded)) {
-                    $deleteId = parsePositiveId($decoded['id']);
-                } else {
-                    parse_str($rawBody, $parsedForm);
-                    if (is_array($parsedForm) && array_key_exists('id', $parsedForm)) {
-                        $deleteId = parsePositiveId($parsedForm['id']);
-                    }
+        $rawBody = file_get_contents('php://input');
+        $parsedBody = [];
+        if ($rawBody !== false && trim($rawBody) !== '') {
+            $decoded = json_decode($rawBody, true);
+            if (is_array($decoded)) {
+                $parsedBody = $decoded;
+            } else {
+                parse_str($rawBody, $parsedForm);
+                if (is_array($parsedForm)) {
+                    $parsedBody = $parsedForm;
                 }
             }
+        }
+
+        requireAdminAndCsrf($pdo, $parsedBody);
+
+        $deleteId = parsePositiveId($_GET['id'] ?? null);
+        if ($deleteId === null && array_key_exists('id', $parsedBody)) {
+            $deleteId = parsePositiveId($parsedBody['id']);
         }
 
         if ($deleteId === null) {

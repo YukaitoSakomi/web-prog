@@ -1,17 +1,29 @@
+<?php
+
+declare(strict_types=1);
+
+if (session_status() !== PHP_SESSION_ACTIVE) {
+    session_start();
+}
+
+require_once __DIR__ . '/config.php';
+
+if (empty($_SESSION['csrf_token']) || !is_string($_SESSION['csrf_token'])) {
+    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+}
+$csrfToken = $_SESSION['csrf_token'];
+?>
 <!doctype html>
 <html lang="ru">
     <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <title>Книги без перезагрузки</title>
+        <title>Книги без перезагрузки — <?= htmlspecialchars($siteTitle, ENT_QUOTES, 'UTF-8') ?></title>
         <link rel="stylesheet" href="styles.css" />
     </head>
     <body>
         <a class="skip" href="#main">К содержимому</a>
-        <?php
-        require_once __DIR__ . '/config.php';
-        include __DIR__ . '/includes/header.php';
-        ?>
+        <?php include __DIR__ . '/includes/header.php'; ?>
         <main class="guide" id="main">
             <h1>Книги без перезагрузки</h1>
             <p>Загрузка, добавление и удаление книг через <code>fetch</code> и <code>api-books.php</code>.</p>
@@ -51,6 +63,7 @@
 
         (() => {
             const API_URL = 'api-books.php';
+            const CSRF_TOKEN = <?= json_encode($csrfToken, JSON_UNESCAPED_UNICODE) ?>;
 
             const statusEl = document.getElementById('api-status');
             const reloadBtn = document.getElementById('reload-books-btn');
@@ -113,6 +126,7 @@
                         try {
                             const response = await fetch(`${API_URL}?id=${encodeURIComponent(String(bookId))}`, {
                                 method: 'DELETE',
+                                headers: { 'X-CSRF-Token': CSRF_TOKEN },
                             });
                             const data = await response.json().catch(() => null);
 
@@ -177,6 +191,7 @@
                     title: String(formData.get('title') ?? ''),
                     content: String(formData.get('content') ?? ''),
                     pages: String(formData.get('pages') ?? ''),
+                    csrf_token: CSRF_TOKEN,
                 };
 
                 submitBtn.disabled = true;
@@ -185,7 +200,10 @@
                 try {
                     const response = await fetch(API_URL, {
                         method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'X-CSRF-Token': CSRF_TOKEN,
+                        },
                         body: JSON.stringify(payload),
                     });
                     const data = await response.json().catch(() => null);

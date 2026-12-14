@@ -35,7 +35,7 @@ function getAveragePages(array $books): float
     return round($totalPages / $count, 1);
 }
 
-function isShortBook(array $book, int $maxPages = 150): bool
+function isShortBook(array $book, int $maxPages = 200): bool
 {
     return ((int) ($book['pages'] ?? 0)) <= $maxPages;
 }
