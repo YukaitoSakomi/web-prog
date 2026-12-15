@@ -123,9 +123,9 @@ if (empty($validationErrors)) {
     }
 
     if ($lengthType === 'short') {
-        $where[] = '`pages` <= 150';
+        $where[] = '`pages` <= 200';
     } elseif ($lengthType === 'long') {
-        $where[] = '`pages` > 150';
+        $where[] = '`pages` > 200';
     }
 
     $whereSql = '';
@@ -246,8 +246,8 @@ $avgPages = getAveragePages($books);
                 <label>Объём
                     <select name="length_type">
                         <option value="all" <?= $lengthType === 'all' ? 'selected' : '' ?>>Все</option>
-                        <option value="short" <?= $lengthType === 'short' ? 'selected' : '' ?>>Короткие (до 150 стр.)</option>
-                        <option value="long" <?= $lengthType === 'long' ? 'selected' : '' ?>>Объёмные (более 150 стр.)</option>
+                        <option value="short" <?= $lengthType === 'short' ? 'selected' : '' ?>>Короткие (до 200 стр.)</option>
+                        <option value="long" <?= $lengthType === 'long' ? 'selected' : '' ?>>Объёмные (более 200 стр.)</option>
                     </select>
                 </label>
 

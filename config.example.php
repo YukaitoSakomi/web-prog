@@ -2,12 +2,14 @@
 
 declare(strict_types=1);
 
+// Пример конфигурации: скопируйте в config.php и укажите свои параметры подключения к БД.
+
 $siteTitle = 'Библиотека практикумов';
 
 $dbHost = '127.0.0.1';
-$dbName = 'variant_08';
-$dbUser = 'root';
-$dbPass = '';
+$dbName = 'your_database_name';
+$dbUser = 'your_db_user';
+$dbPass = 'your_db_password';
 $dbCharset = 'utf8mb4';
 
 $dsn = "mysql:host={$dbHost};dbname={$dbName};charset={$dbCharset}";
